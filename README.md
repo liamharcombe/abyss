@@ -12,6 +12,8 @@ For GitHub Pages, push the project to a GitHub repository with `index.html` at i
 
 Press **U** to show or hide the interface. It starts hidden. **Space** pauses or resumes and **F** toggles fullscreen in either view. With the controls visible, **I** opens the observatory and **Esc** closes panels. Click a colony or skeleton to inspect it. The speed menu offers 1×, 10×, 100× and 1,000×. The wave button toggles nutrients and currents. Hiding the interface also hides these overlays until you show it again.
 
+For long viewing sessions, **Speed → Power saver** caps animation at 20 frames per second instead of the default 30 at 1× and 10×. The browser remembers this choice. Resolution, visual detail and the simulation clock stay the same. Higher simulation speeds already use lower frame limits. Pausing stops the animation loop until a control or resize requires a redraw.
+
 New reefs in both modes use a fixed 1,920 × 2,880 world, including the rock below the seabed. Existing saves retain their original dimensions. The ceiling stays at the top of the screen. Resizing scales the whole reef uniformly, revealing more of the slopes to the sides or rock below the seabed. Particles beyond the plateau are scenery.
 
 In both modes, tips approaching the sides tend to turn along the edge or back into open water. The effect fades rapidly over the outer 76 units on each side. Nutrient input drops by about 4% in the outermost grid column, currents vary a little more and roots need at most one extra unit of clearance. The full seabed remains open to settlement. Within 110 units of the ceiling, currents run more horizontally. Adjust `edgeWidth` and `canopyDepth` in **src/config.js**.
@@ -78,7 +80,7 @@ If an older save contains colonies rooted on skeletons, their existing support p
 
 After two hours with no living colonies or drifting spores, up to ten new random founders arrive. The observatory records each recovery.
 
-The renderer draws fine branches at canvas resolution and computes their glow on smaller layers cropped around the reef. It caps the canvas at about 5.4 million pixels and reduces drawing frequency at high speed. The simulation yields after a frame budget and drops excess time debt under sustained overload, so accelerated rates are targets. Long-term survival, phenotype balance and performance over weeks remain observational questions.
+The renderer draws fine branches at canvas resolution. Branch and glow layers follow the occupied water, including fading traces and drifting spores. Between simulation steps, the renderer reuses branch geometry data and interpolates current samples for smooth sway. It caps the canvas at about 5.4 million pixels and reduces drawing frequency at high speed. The simulation yields after a frame budget and drops excess time debt under sustained overload, so accelerated rates are targets. Long-term survival, phenotype balance and performance over weeks remain observational questions.
 
 ## Short check
 

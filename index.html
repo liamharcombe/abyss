@@ -39,7 +39,13 @@
         <svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5"/></svg>
       </button>
     </nav>
-    <section id="speed" class="panel small" hidden><h2>Speed</h2><div id="choices"></div></section>
+    <section id="speed" class="panel small" hidden>
+      <h2>Speed</h2>
+      <div id="choices"></div>
+      <hr>
+      <label>Power saver <input type="checkbox" id="powerSaver" aria-describedby="powerNote"></label>
+      <p id="powerNote">Caps animation at 20 fps. Simulation speed stays the same.</p>
+    </section>
     <section id="environment" class="panel small" hidden>
       <h2>Environment</h2>
       <label>Deep Water <input id="deep" type="checkbox"></label>

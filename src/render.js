@@ -66,11 +66,33 @@ function material(c) {
   const glow=layer(64,64)
   mist(glow,32,32,32,32,'rgba('+rgb+',.38)')
   mist(glow,32,32,13,13,'rgba('+rgb+',.51)')
-  const children = new Uint16Array(cfg.segmentsPerColony)
-  const radii = new Float32Array(cfg.segmentsPerColony)
-  const points = new Float32Array(cfg.segmentsPerColony*2)
   return {glow:glow.canvas, rgb:'rgb('+rgb+')', pearl:'rgb('+rgb.map(v=>Math.round(v*.34+168))+')',
-    children, points, radii, tipRadius:2.05+c.g.girth*1.2}
+    capacity:0, tipRadius:2.05+c.g.girth*1.2}
+}
+
+// Topology and the two endpoint currents are constant between simulation
+// steps. Sampling the grid is linear, so interpolate those samples per frame.
+function prepareColony(m,c,motion,s) {
+  const size=c.nodes.length
+  if(size>m.capacity) {
+    m.capacity=Math.max(16,2**Math.ceil(Math.log2(size)))
+    m.children=new Uint16Array(m.capacity)
+    m.radii=new Float32Array(m.capacity)
+    m.points=new Float32Array(m.capacity*2)
+    m.flowBefore=new Float32Array(m.capacity)
+    m.flowAfter=new Float32Array(m.capacity)
+    m.spans=new Float32Array(m.capacity)
+  }
+  m.children.fill(0,0,size)
+  for(let i=1;i<size;i++) {
+    const n=c.nodes[i]
+    m.children[n.p]++
+    m.flowBefore[i]=sample(motion.fields.u,n.x,n.y)
+    m.flowAfter[i]=sample(s.field.u,n.x,n.y)
+    const pattern=motion.nodes.get(n)?.pattern ?? i
+    m.spans[i]=(1.5+c.g.taxis*3)*(1+.26*Math.sin(pattern*32))
+  }
+  m.age=s.age
 }
 
 function vesicle(ctx,m,x,y,angle,tip,detail,pulse,light,core,opacity) {
@@ -139,21 +161,12 @@ export class Renderer {
     this.v.set(s.field.v)
     this.back=layer(pw,ph)
     this.back.setTransform(scale,0,0,scale,-left*scale,-top*scale)
-    // Keep branches at canvas resolution. Skip empty offshore water in
-    // the organism and glow passes, leaving room for sway and soft light.
-    const pad=50
-    this.inset=Math.max(0,Math.floor((pw-frameWidth*scale)/2)-pad)
-    const iw=pw-2*this.inset, ih=Math.min(ph,Math.ceil((H-top)*scale)+pad)
-    this.ink=layer(iw,ih)
-    this.ink.setTransform(scale,0,0,scale,-left*scale-this.inset,-top*scale)
-    this.halo=layer(iw/5,ih/5)
-    this.soft=layer(iw/5,ih/5)
-    this.soft.filter='blur(3px)'
+    this.inkAge=-1
+    this.inkTop=-1
     this.waterClip=waterPath(view)
     terrain(this.back,this.view,s.seed,s.deep)
     const reefPixels=this.canvas.clientWidth*W/width
     this.moteScale=clamp((s.deep ? 940 : 620)/Math.max(1,reefPixels),1,3)
-    this.ink.lineCap='round'
     if(this.scene===s) {
       for(const p of this.dust) {
         if(p.clustered) continue
@@ -175,6 +188,36 @@ export class Renderer {
       p.age=2+random(this)*(p.lifetime-4)
       return p
     })
+  }
+
+  // Only the inhabited part of the water needs the three branch/glow
+  // passes. Keep the origin on whole pixels and grow in coarse bands so
+  // the buffers don't churn or shimmer as new branches reach upwards.
+  fitInk(s,motion) {
+    const {pw,ph,scale,left,top}=this.view
+    let highest=H
+    for(const c of [...s.live,...s.reef,...motion.retired]) {
+      for(const n of c.nodes) highest=Math.min(highest,n.y)
+    }
+    for(const e of s.ghosts) highest=Math.min(highest,e.y,e.endY)
+    for(const f of motion.flights) highest=Math.min(highest,f.y,f.spore.y)
+    const sway=(H-highest)*.0023
+    const pad=50
+    const above=(highest-sway-30-top)*scale-pad
+    const offset=Math.max(0,Math.floor(above/100)*100)
+    this.inkAge=s.age
+    // Keep one spare band when a spore drifts back and forth over a boundary.
+    if(this.inkTop>=0 && offset>=this.inkTop && offset<this.inkTop+200) return
+    this.inkTop=offset
+    this.inset=Math.max(0,Math.floor((pw-frameWidth*scale)/2)-pad)
+    const iw=pw-2*this.inset, ih=Math.min(ph,Math.ceil((H-top)*scale)+pad)-offset
+    this.ink=layer(iw,ih)
+    this.ink.setTransform(scale,0,0,scale,-left*scale-this.inset,-top*scale-offset)
+    this.ink.lineCap='round'
+    this.ink.lineJoin='round'
+    this.halo=layer(iw/5,ih/5)
+    this.soft=layer(iw/5,ih/5)
+    this.soft.filter='blur(3px)'
   }
 
   // Pick rising, food-rich patches from the water itself. Each small cloud
@@ -359,9 +402,8 @@ export class Renderer {
     const ctx=this.ink, {g,nodes}=c
     if(!this.cache.has(c)) this.cache.set(c,material(c))
     const m=this.cache.get(c)
+    if(m.age!==this.scene.age) prepareColony(m,c,motion,this.scene)
     const {children,points,radii,rgb,pearl,glow}=m
-    children.fill(0,0,nodes.length)
-    for(let i=1;i<nodes.length;i++) children[nodes[i].p]++
     const root=nodes[0]
     const previous=motion.colonies.get(c)
     const growth=ease(t)
@@ -375,7 +417,7 @@ export class Renderer {
     const target=c.deathLight ?? shine(c)
     const luminosity=mix(previous?.light ?? target,target,t)
     const sway=(1-fade)*(1.14-.69*g.girth)
-    ctx.strokeStyle=rgb
+    ctx.strokeStyle=sway ? rgb : skeletonColor
     ctx.fillStyle=rgb
     for(let i=0;i<nodes.length;i++) {
       const n=nodes[i]
@@ -386,30 +428,35 @@ export class Renderer {
         points[1]=n.y
         continue
       }
-      const h=Math.max(0,root.y-n.y)
-      const wave=Math.sin(this.time*.66-n.y*.012+root.x*.008)
-      const flow=sample(this.u,n.x,n.y)
       const a=points[n.p*2], b=points[n.p*2+1]
-      // Grow from the parent's swaying position so the stem stays attached.
       const extension=old ? 1 : growth
-      const drift=sway*h*.033*(flow*(1+.46*wave)+.17*ripples)
-      // Keep the outermost tips and their halos inside the side margins.
-      const room=Math.min(n.x,W-n.x)+42
-      const x=points[2*i]=mix(a,n.x+room*Math.tanh(drift/room),extension)
-      const bob=Math.min(sway*h*.002,(n.y-this.view.top)*.5)
-      const y=points[2*i+1]=mix(b,n.y+bob*wave,extension)
+      let x=n.x, y=n.y
+      // Once the afterglow ends only mineral thickness and opacity change.
+      if(sway) {
+        const h=Math.max(0,root.y-n.y)
+        const wave=Math.sin(this.time*.66-n.y*.012+root.x*.008)
+        const flow=mix(m.flowBefore[i],m.flowAfter[i],t)
+        const drift=sway*h*.033*(flow*(1+.46*wave)+.17*ripples)
+        const room=Math.min(n.x,W-n.x)+42
+        const bob=Math.min(sway*h*.002,(n.y-this.view.top)*.5)
+        // Grow from the parent's swaying position so the stem stays attached.
+        x=mix(a,n.x+room*Math.tanh(drift/room),extension)
+        y=mix(b,n.y+bob*wave,extension)
+      }
+      points[2*i]=x
+      points[2*i+1]=y
       const vitality=mix(old?.vitality ?? n.vitality,n.vitality,t)
       const life=vitality*clamp(1-fade*(1+n.depth*.035))
       const thickness=(radius+radii[n.p])*.72
       if(life<1) {
         const mineral=mix(old?.mineral ?? 1,n.mineral ?? 1,t)
-        ctx.strokeStyle=skeletonColor
+        if(sway) ctx.strokeStyle=skeletonColor
         const strength=Math.sqrt(mineral)
         const traceAlpha=cfg.ghostHours>0 ? cfg.ghostOpacity : 0
         ctx.globalAlpha=visibility*(1-life)*mix(traceAlpha,.38,strength)
         ctx.lineWidth=mix(traceWidth(thickness,this.view.scale),thickness*.76,strength)
         line(ctx,a,b,x,y)
-        ctx.strokeStyle=rgb
+        if(sway) ctx.strokeStyle=rgb
         if(!life) continue
       }
       const emerging=old ? 1 : ease(t*3)
@@ -435,14 +482,22 @@ export class Renderer {
       // Small feeding filaments and vesicles along the exposed surface.
       if(detail && radius<2.25) {
         const dx=(x-a)*.14, dy=(y-b)*.14
-        const span=(1.5+g.taxis*3)*(1+.26*Math.sin(pattern*32))
+        const span=m.spans[i]
         ctx.lineWidth=.62
         ctx.globalAlpha=light*.55*extension*detail*clamp((2.25-radius)*4)
-        for(let j=-1;j<=1;j+=2) {
-          const tx=(x+a)*.5+dy*j*span+dx*1.5, ty=(y+b)*.5-dx*j*span+dy*1.5
-          line(ctx,(x+a)*.5,(y+b)*.5,tx,ty)
-          dot(ctx,tx,ty,.52+g.girth*.36)
-        }
+        const mx=(x+a)*.5, my=(y+b)*.5
+        const tx=mx+dx*1.5, ty=my+dy*1.5
+        const sx=dy*span, sy=dx*span, r=.52+g.girth*.36
+        ctx.beginPath()
+        ctx.moveTo(tx-sx,ty+sy)
+        ctx.lineTo(mx,my)
+        ctx.lineTo(tx+sx,ty-sy)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.arc(tx-sx,ty+sy,r,0,Math.PI*2)
+        ctx.moveTo(tx+sx+r,ty-sy)
+        ctx.arc(tx+sx,ty-sy,r,0,Math.PI*2)
+        ctx.fill()
       }
       // Transfer the old tip's light to its advancing daughters.
       const before=old?.children ?? children[i]
@@ -533,6 +588,7 @@ export class Renderer {
 
   draw(world,dt,ui,motion,t) {
     const {s,habitat}=world
+    if(this.inkAge!==s.age) this.fitInk(s,motion)
     this.time+=dt
     const {ctx,ink,halo,soft}=this
     const {left,top,width,height,scale}=this.view
@@ -574,11 +630,11 @@ export class Renderer {
     ctx.save()
     ctx.globalCompositeOperation='lighter'
     ctx.globalAlpha=.65
-    ctx.drawImage(soft.canvas,this.inset,0,w,h)
+    ctx.drawImage(soft.canvas,this.inset,this.inkTop,w,h)
     ctx.globalAlpha=.32
-    ctx.drawImage(halo.canvas,this.inset,0,w,h)
+    ctx.drawImage(halo.canvas,this.inset,this.inkTop,w,h)
     ctx.globalAlpha=1
-    ctx.drawImage(ink.canvas,this.inset,0)
+    ctx.drawImage(ink.canvas,this.inset,this.inkTop)
     ctx.restore()
     if(ui.currents) {
       ctx.save()

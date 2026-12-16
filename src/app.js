@@ -8,10 +8,13 @@ import { download, load, save, validate } from './storage.js'
 const el=id=>document.getElementById(id)
 const canvas=el('sea'), renderer=new Renderer(canvas), hud=el('hud')
 const ui={selected:0, nutrients:false, currents:false}
+const artwork={selected:0, nutrients:false, currents:false}
 const menus=[...document.querySelectorAll('[data-menu]')]
 let world, motion, panel='', colonyTab=false, paused=false, speed=1, pending=0
 let last=0, lastDraw=0, lastUI=0, toastTimer, canSave=true
-let resizing=false, switching=false
+let resizing=false, switching=false, frameId=null
+const powerSaver=el('powerSaver')
+const powerKey='abyss-power-saver'
 const modeKey='abyss-deep-water'
 const pauseIcon=el('pause').innerHTML
 const playIcon='<svg class="solid" viewBox="0 0 24 24"><path d="M6 3 21 12 6 21Z"/></svg>'
@@ -36,6 +39,16 @@ function refresh() {
   }
 }
 
+function schedule() {
+  if(frameId===null && !document.hidden) frameId=requestAnimationFrame(frame)
+}
+
+// A paused reef only needs a new frame after an explicit view change.
+function redraw() {
+  lastDraw=0
+  schedule()
+}
+
 function openMenu(name='') {
   panel=name
   for(const btn of menus) {
@@ -47,7 +60,7 @@ function openMenu(name='') {
   if(name!=='inspect') ui.selected=0
   document.body.classList.toggle('menu-open',!!name)
   refresh()
-  lastDraw=0
+  redraw()
 }
 function toggle(name) {
   if(name==='inspect') colonyTab=false
@@ -61,7 +74,8 @@ function pause() {
   el('pause').dataset.tip=(paused?'Resume':'Pause')+' · Space'
   el('signal').classList.toggle('paused',paused)
   refresh()
-  last=lastDraw=0
+  last=0
+  redraw()
 }
 
 async function fullscreen() {
@@ -78,7 +92,8 @@ function confirmChange(title,description,action) {
   el('prompt').textContent=description
   modal.returnValue='cancel'
   modal.onclose=()=>{
-    last=lastDraw=0
+    last=0
+    redraw()
     if(modal.returnValue==='ok') action()
   }
   modal.showModal()
@@ -132,7 +147,8 @@ async function switchMode() {
   } finally {
     el('deep').disabled=false
     switching=false
-    last=lastDraw=0
+    last=0
+    redraw()
   }
 }
 
@@ -152,6 +168,10 @@ async function persist(manual=false) {
 }
 
 function controls() {
+  try { powerSaver.checked=localStorage.getItem(powerKey)==='true' } catch { /* Session only. */ }
+  powerSaver.onchange=()=>{
+    try { localStorage.setItem(powerKey,String(powerSaver.checked)) } catch { /* Session only. */ }
+  }
   el('deep').checked=world.s.deep
   el('deep').onchange=switchMode
   for(const btn of menus) btn.onclick=()=>toggle(btn.dataset.menu)
@@ -169,11 +189,11 @@ function controls() {
   }
   for(const key of ['nutrients','currents']) {
     el(key).checked=false
-    el(key).onchange=()=>{ui[key]=el(key).checked; lastDraw=0}
+    el(key).onchange=()=>{ui[key]=el(key).checked; redraw()}
   }
   el('pause').onclick=pause
   el('fullscreen').onclick=fullscreen
-  el('overview').onclick=()=>{colonyTab=false; ui.selected=0; lastDraw=0; refresh()}
+  el('overview').onclick=()=>{colonyTab=false; ui.selected=0; redraw(); refresh()}
   el('individual').onclick=()=>{colonyTab=true;refresh()}
   el('close').onclick=()=>openMenu()
   el('reset').onclick=()=>confirmChange('Reset this world?',
@@ -228,10 +248,14 @@ function controls() {
       pause()
     }
   })
-  window.addEventListener('resize',()=>{resizing=true})
+  window.addEventListener('resize',()=>{resizing=true; schedule()})
   document.addEventListener('visibilitychange',()=>{
-    last=lastDraw=0
-    if(document.hidden) persist()
+    last=0
+    if(document.hidden) {
+      if(frameId!==null) cancelAnimationFrame(frameId)
+      frameId=null
+      persist()
+    } else redraw()
   })
   window.addEventListener('pagehide',()=>persist())
   setInterval(()=>{if(!document.hidden && !paused) persist()},cfg.saveSeconds*1000)
@@ -240,25 +264,28 @@ function controls() {
 // Fixed steps at every speed. Bound the debt and yield after the CPU budget
 // even if that means running slower than the requested accelerated rate.
 function frame(now) {
-  requestAnimationFrame(frame)
+  frameId=null
   if(document.hidden) return
   if(resizing) resize()
   const frozen=paused || switching || el('confirm').open
   const dt=last ? Math.min((now-last)/1000,.25) : 0
   last=now
   if(!frozen) {
+    schedule()
     pending=Math.min(2*speed+cfg.step,pending+dt*speed)
-    const start=performance.now()
-    while(pending>=cfg.step && performance.now()-start<cfg.frameBudgetMs) {
-      motion.advance(world)
-      pending-=cfg.step
+    if(pending>=cfg.step) {
+      const start=performance.now()
+      do {
+        motion.advance(world)
+        pending-=cfg.step
+      } while(pending>=cfg.step && performance.now()-start<cfg.frameBudgetMs)
     }
   }
-  const fps=speed>=1000 ? 10 : speed>=100 ? 18 : 30
+  const fps=speed>=1000 ? 10 : speed>=100 ? 18 : powerSaver.checked ? 20 : 30
   if(!lastDraw || (!frozen && now-lastDraw>=1000/fps-1)) {
     const elapsed=frozen||!lastDraw ? 0 : Math.min(.2,(now-lastDraw)/1000)
     const progress=Math.min(1,pending/cfg.step)
-    renderer.draw(world,elapsed,hud.hidden ? {} : ui,motion,progress)
+    renderer.draw(world,elapsed,hud.hidden ? artwork : ui,motion,progress)
     lastDraw=now
   }
   if(now-lastUI>=500) { refresh(); lastUI=now }
@@ -279,7 +306,6 @@ async function start() {
   openWorld(source,deep)
   controls()
   openMenu()
-  requestAnimationFrame(frame)
   await checkCheckpoint()
 }
 start()
