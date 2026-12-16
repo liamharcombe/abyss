@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#030e19">
+  <title>The Abyss</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <canvas id="sea" aria-label="Living reef. Press U to show controls, then select a colony to inspect it." aria-keyshortcuts="U"></canvas>
+  <div id="hud" hidden>
+    <header>
+      <h1>The Abyss</h1>
+      <div class="status">
+        <i id="signal"></i><span id="age">Day 1 · 00:00:00</span>
+        <span class="divider"></span>
+        <span id="count"></span>
+      </div>
+    </header>
+    <nav aria-label="Simulation controls">
+      <button id="pause" aria-label="Pause" data-tip="Pause · Space">
+        <svg viewBox="0 0 24 24" class="solid"><rect x="6" y="4" width="4" height="16" rx="1.3"/><rect x="14" y="4" width="4" height="16" rx="1.3"/></svg>
+      </button>
+      <button data-menu="speed" aria-label="Simulation speed" data-tip="Speed"><span id="rate">1×</span><svg class="chevron" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+      <span class="divider"></span>
+      <button data-menu="environment" aria-label="Environment" data-tip="Environment">
+        <svg viewBox="0 0 24 24"><path d="M2 6q2.5-3 5 0t5 0 5 0 5 0M2 12q2.5-3 5 0t5 0 5 0 5 0M2 18q2.5-3 5 0t5 0 5 0 5 0"/></svg>
+      </button>
+      <button data-menu="inspect" aria-label="Inspect ecosystem" data-tip="Inspect · I">
+        <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.2"/><path d="m16 16 5 5M7.6 12v-2M10.5 12V7M13.4 12V9"/></svg>
+      </button>
+      <button data-menu="storage" aria-label="World and saves" data-tip="World and saves">
+        <svg viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3.3"/><path d="M4 5.5v13c0 4.3 16 4.3 16 0v-13M4 12c0 4.3 16 4.3 16 0"/></svg>
+      </button>
+      <span class="divider"></span>
+      <button id="fullscreen" aria-label="Fullscreen" data-tip="Fullscreen · F">
+        <svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5"/></svg>
+      </button>
+    </nav>
+    <section id="speed" class="panel small" hidden><h2>Speed</h2><div id="choices"></div></section>
+    <section id="environment" class="panel small" hidden>
+      <h2>Environment</h2>
+      <label>Deep Water <input id="deep" type="checkbox"></label>
+      <p>Switch between Deep Water and Classic. Each reef saves separately.</p>
+      <hr>
+      <label>Nutrients <input id="nutrients" type="checkbox"></label>
+      <div class="legend"><small>Depleted</small><i></i><small>Rich</small></div>
+      <label>Currents <input id="currents" type="checkbox"></label>
+      <p>Longer arrows indicate faster flow.</p>
+    </section>
+    <section id="storage" class="panel small" hidden>
+      <h2>World and saves</h2>
+      <p id="saveStatus">Autosaves every minute on this device.</p>
+      <button id="save">Save checkpoint</button>
+      <button id="restore" disabled>Restore checkpoint</button>
+      <hr>
+      <button id="export">Export snapshot</button>
+      <button id="import">Import snapshot</button>
+      <input type="file" accept=".json,application/json" id="file" hidden>
+      <hr><button id="reset" class="danger">Reset world</button>
+    </section>
+    <section id="inspect" class="panel" hidden>
+      <div class="heading"><h2>Observatory</h2><button id="close" aria-label="Close inspection">×</button></div>
+      <div class="tabs"><button id="overview">Ecosystem</button><button id="individual">Colony</button></div>
+      <div id="details"></div>
+    </section>
+    <dialog id="confirm" class="panel">
+      <h2 id="confirmTitle"></h2><p id="prompt"></p>
+      <form method="dialog"><button value="cancel">Cancel</button><button value="ok" id="accept">Continue</button></form>
+    </dialog>
+    <div id="message" role="status" hidden></div>
+  </div>
+  <noscript>This simulation needs JavaScript enabled.</noscript>
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
